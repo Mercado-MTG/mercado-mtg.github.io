@@ -10,13 +10,14 @@ if (!salida) throw new Error('Falta la carpeta de salida');
 let j;
 if (archivo) j = JSON.parse(fs.readFileSync(archivo, 'utf8'));
 else {
-  const r = await fetch('https://api.cardkingdom.com/api/pricelist', { headers: { 'User-Agent': 'MercadoMTG/1.0', Accept: 'application/json' } });
+  const r = await fetch('https://api.cardkingdom.com/api/v2/pricelist', { headers: { 'User-Agent': 'MercadoMTG/1.0', Accept: 'application/json' } });
   if (!r.ok) throw new Error('Card Kingdom respondió ' + r.status);
   j = await r.json();
 }
-if (!j.data || j.data.length < 10000) throw new Error('La lista de Card Kingdom cambió de formato');
+if (!j.data || j.data.length < 10000 || !j.data[0].condition_values) throw new Error('La lista de Card Kingdom cambió de formato');
 const p = Array.from({ length: PARTES }, () => ({}));
-// precios por id de Scryfall, en 16 archivos por la primera letra del id: { id: [normal, foil] } en centavos de dólar.
+// precios por id de Scryfall, en 16 archivos por la primera letra del id: { id: [normal, foil, …] } en centavos de dólar.
+// Orden: NM normal, NM foil, EX normal, EX foil, VG normal, VG foil, G normal, G foil (0 = sin precio).
 // Los lee la app al subir una colección completa.
 const ids = Array.from({ length: 16 }, () => ({}));
 let n = 0;
@@ -25,9 +26,12 @@ for (const x of j.data) {
   x.scryfall_id = x.scryfall_id.toLowerCase().replace(/[^0-9a-f-]/g, ''); // algunas filas traen comillas
   if (x.scryfall_id.length !== 36) continue;
   const ruta = x.url.replace(/^\/?mtg\//, '').toLowerCase();
-  p[parte(ruta)][ruta] = [x.scryfall_id, x.name, x.variation || '', x.edition, x.is_foil === 'true' ? 1 : 0, Math.round(parseFloat(x.price_retail) * 100) || 0];
-  const o = ids[parseInt(x.scryfall_id[0], 16)], c = Math.round(parseFloat(x.price_retail) * 100), k = x.is_foil === 'true' ? 1 : 0;
-  if (c > 0) { const v = o[x.scryfall_id] || (o[x.scryfall_id] = [0, 0]); v[k] = v[k] ? Math.min(v[k], c) : c; }
+  const q = x.condition_values || {}, cent = v => Math.round(parseFloat(v) * 100) || 0, k = x.is_foil === 'true' ? 1 : 0;
+  const cal = [cent(q.nm_price) || cent(x.price_retail), cent(q.ex_price), cent(q.vg_price), cent(q.g_price)]; // NM, EX, VG, G
+  p[parte(ruta)][ruta] = [x.scryfall_id, x.name, x.variation || '', x.edition, k, ...cal];
+  const o = ids[parseInt(x.scryfall_id[0], 16)], v = o[x.scryfall_id] || (o[x.scryfall_id] = [0, 0, 0, 0, 0, 0, 0, 0]);
+  // dos versiones con el mismo id: se queda la más barata, entera, para no mezclar calidades de una y otra
+  if (cal[0] > 0 && (!v[k] || cal[0] < v[k])) cal.forEach((c, i) => { v[i * 2 + k] = c; });
   n++;
 }
 fs.mkdirSync(salida, { recursive: true });

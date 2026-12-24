@@ -1,0 +1,26 @@
+# Todos los días a las 6:20 a. m. de Lima arma el índice de links de Card Kingdom (link → carta, expansión, foil y precio)
+# y lo deja en la rama datos-ck, que siempre tiene una sola versión. Lo usa la tabla "Orden de compra".
+name: Links de Card Kingdom
+on:
+  schedule:
+    - cron: '20 11 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  armar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Armar y publicar el índice
+        run: |
+          node ck/armar.mjs "$RUNNER_TEMP/datos"
+          cd "$RUNNER_TEMP/datos"
+          git init -q -b datos-ck
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add . && git commit -qm "Índice de links de Card Kingdom"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" datos-ck
